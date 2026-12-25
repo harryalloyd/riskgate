@@ -1,0 +1,3 @@
+/riskgate
+.env
+evals/results*.csv
