@@ -37,18 +37,31 @@ The model picks a severity for each finding, never the final score. This limits 
 
 ## Does it work?
 
+### Test 1: can it predict reverts? No.
+
+`collect` finds PRs that were later reverted and pairs each with a nearby merged PR. `eval` checks whether reverted PRs score higher. AUC 0.50 is a coin flip.
+
+| Version | PRs (grpc-go) | AUC (95% interval) |
+|---|---|---|
+| Rules only | 50 | 0.52 (0.38 to 0.65) |
+| Rules + Gemini 3.5 Flash-Lite, earlier and smaller set | 20 | 0.51 (0.30 to 0.71) |
+
+Reverts turned out to be a weak label. PRs get reverted for reasons that aren't in the diff, such as flaky tests.
+
+### Test 2: does the LLM catch real bugs?
+
 ```sh
-./riskgate collect -n 10 OWNER/REPO > evals/prs.csv
-./riskgate eval -no-llm -out evals/results-rules.csv evals/prs.csv
-./riskgate eval -out evals/results-llm.csv evals/prs.csv
+./riskgate collect-bugs -n 10 grpc/grpc-go > evals/bugs.csv
+./riskgate eval-bugs -out evals/results-bugs.csv evals/bugs.csv
 ```
 
-`collect` finds PRs that were later reverted and pairs each one with a nearby merged PR. `eval` reports AUC (0.50 is a coin flip), the share of reverted PRs caught and the share of other PRs wrongly flagged.
+`collect-bugs` finds small, recent bug fixes that came with a test. `eval-bugs` reverses each fix so the diff puts the bug back, then reviews both versions. A good reviewer flags the buggy one and stays quiet on the fixed one. Test files are hidden from the model, because a deleted regression test would give the answer away.
 
-| Version | PRs | AUC (95% interval) | Reverted caught | Others flagged |
-|---|---|---|---|---|
-| Rules only | _run it_ | | | |
-| Rules + LLM | _run it_ | | | |
+| Model | PRs | Buggy flagged | Fixed flagged |
+|---|---|---|---|
+| _run it_ | | | |
+
+Always report both numbers. A reviewer that flags everything catches 100% of bugs. A flag also doesn't prove the model understood the bug, so read the reasons in the findings CSV.
 
 ## Known limits
 

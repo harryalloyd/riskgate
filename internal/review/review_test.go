@@ -45,6 +45,13 @@ func TestRetriesTemporaryFailures(t *testing.T) {
 	}
 }
 
+func TestWrongShapeIsAnError(t *testing.T) {
+	r, _ := serve(t, body(`{"choices":[{"message":{"content":"{\"issues\":[]}"}}]}`))
+	if got, err := r.Review(context.Background(), files); err == nil {
+		t.Errorf("got %+v, want an error rather than a clean result", got)
+	}
+}
+
 func TestDoesNotRetryBadKey(t *testing.T) {
 	r, calls := serve(t, status(401))
 	if _, err := r.Review(context.Background(), files); err == nil || *calls != 1 {

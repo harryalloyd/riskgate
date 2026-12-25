@@ -41,6 +41,7 @@ type Reviewer struct {
 	MaxDiffBytes int
 	Backoff      time.Duration // wait before the first retry; doubles each time
 	HTTP         *http.Client
+	OnRetry      func(err error, wait time.Duration) // optional progress hook
 }
 
 // New returns a reviewer with sensible limits.
@@ -99,10 +100,14 @@ func (r *Reviewer) Review(ctx context.Context, files []gh.File) (Result, error) 
 		if !retry || attempt == maxRetries {
 			return Result{}, err
 		}
+		wait := r.Backoff << attempt
+		if r.OnRetry != nil {
+			r.OnRetry(err, wait)
+		}
 		select {
 		case <-ctx.Done():
 			return Result{}, ctx.Err()
-		case <-time.After(r.Backoff << attempt):
+		case <-time.After(wait):
 		}
 	}
 
@@ -151,14 +156,20 @@ func (r *Reviewer) ask(ctx context.Context, payload []byte) (findings []Finding,
 		return nil, true, errors.New("llm: response has no choices")
 	}
 	choice := reply.Choices[0]
-	var parsed struct {
-		Findings []Finding `json:"findings"`
-	}
+	var parsed map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(choice.Message.Content), &parsed); err != nil {
 		return nil, true, fmt.Errorf("llm: model did not return valid JSON (finish reason %q, %d bytes): %w",
 			choice.FinishReason, len(choice.Message.Content), err)
 	}
-	return parsed.Findings, false, nil
+	// Without this check, a reply in the wrong shape would look like "no problems".
+	raw, ok := parsed["findings"]
+	if !ok {
+		return nil, true, fmt.Errorf("llm: reply has no findings list: %.200s", choice.Message.Content)
+	}
+	if err := json.Unmarshal(raw, &findings); err != nil {
+		return nil, true, fmt.Errorf("llm: findings have the wrong shape: %w", err)
+	}
+	return findings, false, nil
 }
 
 // verify drops findings whose quote isn't on the cited added line.

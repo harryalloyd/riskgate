@@ -174,10 +174,20 @@ func (c *Client) Content(ctx context.Context, r Ref, file, sha string) ([]byte, 
 
 // MergedReverts returns up to 100 recent merged PRs with "Revert" in the title.
 func (c *Client) MergedReverts(ctx context.Context, owner, repo string) ([]PR, error) {
-	q := fmt.Sprintf("repo:%s/%s is:pr is:merged Revert in:title", owner, repo)
+	return c.search(ctx, fmt.Sprintf("repo:%s/%s is:pr is:merged Revert in:title", owner, repo), 1)
+}
+
+// MergedFixes returns one page of up to 100 PRs with "fix" in the title, newest
+// first, merged on or after since (YYYY-MM-DD).
+func (c *Client) MergedFixes(ctx context.Context, owner, repo, since string, page int) ([]PR, error) {
+	return c.search(ctx, fmt.Sprintf("repo:%s/%s is:pr is:merged merged:>=%s fix in:title", owner, repo, since), page)
+}
+
+func (c *Client) search(ctx context.Context, query string, page int) ([]PR, error) {
 	var out struct {
 		Items []PR `json:"items"`
 	}
-	err := c.getJSON(ctx, "/search/issues?per_page=100&sort=created&order=desc&q="+url.QueryEscape(q), &out)
+	path := fmt.Sprintf("/search/issues?per_page=100&page=%d&sort=created&order=desc&q=%s", page, url.QueryEscape(query))
+	err := c.getJSON(ctx, path, &out)
 	return out.Items, err
 }

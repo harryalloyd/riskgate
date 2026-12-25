@@ -30,10 +30,11 @@ var codeExt = map[string]bool{
 
 var testFile = regexp.MustCompile(`(?i)(_test\.\w+$|(^|/)test_[^/]*$|\.(test|spec)\.\w+$|(^|/)(tests?|testdata|__tests__)/)`)
 
-func isTest(name string) bool { return testFile.MatchString(name) }
+// IsTest reports whether a file is a test or test data.
+func IsTest(name string) bool { return testFile.MatchString(name) }
 
 // IsCode reports whether a file is source code and not a test.
-func IsCode(name string) bool { return codeExt[path.Ext(name)] && !isTest(name) }
+func IsCode(name string) bool { return codeExt[path.Ext(name)] && !IsTest(name) }
 
 // CheckRules looks only at which files changed and by how much.
 func CheckRules(files []gh.File) []Signal {
@@ -44,7 +45,7 @@ func CheckRules(files []gh.File) []Signal {
 
 	changed, addedCode, codeFiles, hasTests := 0, 0, 0, false
 	for _, f := range files {
-		if isTest(f.Filename) {
+		if IsTest(f.Filename) {
 			hasTests = true
 		}
 		if IsCode(f.Filename) {
@@ -73,7 +74,7 @@ func CheckRules(files []gh.File) []Signal {
 	for _, s := range sensitive {
 		var hits []string
 		for _, f := range files {
-			if !isTest(f.Filename) && s.pattern.MatchString(f.Filename) {
+			if !IsTest(f.Filename) && s.pattern.MatchString(f.Filename) {
 				hits = append(hits, f.Filename)
 			}
 		}

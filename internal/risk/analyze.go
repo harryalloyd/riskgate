@@ -61,7 +61,7 @@ func (a *Analyzer) Analyze(ctx context.Context, ref gh.Ref) (Report, error) {
 			warn("%s: GitHub sent no diff, so its contents were not checked", f.Filename)
 			continue
 		}
-		if path.Ext(f.Filename) != ".go" || isTest(f.Filename) || f.Additions == 0 {
+		if path.Ext(f.Filename) != ".go" || IsTest(f.Filename) || f.Additions == 0 {
 			continue
 		}
 		src, err := a.GitHub.Content(ctx, ref, f.Filename, pr.Head.SHA)

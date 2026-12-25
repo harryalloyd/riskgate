@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"time"
 
 	"riskgate/internal/eval"
 	"riskgate/internal/gh"
@@ -25,6 +26,8 @@ const usage = `riskgate scores how risky a pull request is to ship.
   riskgate score   [-no-llm] [-json] <pr-url>
   riskgate collect [-n 10] <owner/repo>            find reverted PRs, print a CSV
   riskgate eval    [-no-llm] [-threshold 50] [-out results.csv] <prs.csv>
+  riskgate collect-bugs [-n 10] [-since YYYY-MM-DD] <owner/repo>   find bug fixes, print a CSV
+  riskgate eval-bugs    [-out findings.csv] <bugs.csv>             does the LLM catch them?
 
 Environment:
   GITHUB_TOKEN      recommended; without it GitHub's rate limit is very low
@@ -54,6 +57,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		return runCollect(ctx, args[1:], stdout, stderr)
 	case "eval":
 		return runEval(ctx, args[1:], stdout, stderr)
+	case "collect-bugs":
+		return runCollectBugs(ctx, args[1:], stdout, stderr)
+	case "eval-bugs":
+		return runEvalBugs(ctx, args[1:], stdout, stderr)
 	case "help", "-h", "--help":
 		fmt.Fprint(stdout, usage)
 		return nil
@@ -83,6 +90,10 @@ func newAnalyzer(noLLM bool) (*risk.Analyzer, error) {
 		base = "https://api.openai.com/v1"
 	}
 	a.Reviewer = review.New(base, key, model)
+	a.Reviewer.OnRetry = func(err error, wait time.Duration) {
+		msg, _, _ := strings.Cut(err.Error(), "\n")
+		fmt.Fprintf(os.Stderr, "  %.120s; retrying in %s\n", msg, wait)
+	}
 	return a, nil
 }
 
@@ -148,6 +159,14 @@ func printReport(w io.Writer, r risk.Report) {
 	}
 }
 
+func splitRepo(s string) (owner, repo string, err error) {
+	owner, repo, ok := strings.Cut(s, "/")
+	if !ok || owner == "" || repo == "" || strings.Contains(repo, "/") {
+		return "", "", fmt.Errorf("want owner/repo, got %q", s)
+	}
+	return owner, repo, nil
+}
+
 func runCollect(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("collect", flag.ContinueOnError)
 	n := fs.Int("n", 10, "number of reverted PRs to find; each gets one control")
@@ -155,9 +174,9 @@ func runCollect(ctx context.Context, args []string, stdout, stderr io.Writer) er
 	if err != nil {
 		return err
 	}
-	owner, repo, ok := strings.Cut(arg, "/")
-	if !ok || owner == "" || repo == "" || strings.Contains(repo, "/") {
-		return fmt.Errorf("collect: want owner/repo, got %q", arg)
+	owner, repo, err := splitRepo(arg)
+	if err != nil {
+		return err
 	}
 	cases, err := eval.Collect(ctx, newGitHub(), owner, repo, *n)
 	if err != nil {
